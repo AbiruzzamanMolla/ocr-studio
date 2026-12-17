@@ -16,6 +16,7 @@ tessdata/configs/
 tessdata/tessconfigs/
 
 # test outputs
+voice-samples/
 samples/out*/
 *_ocr.pdf
 *_ocr.txt

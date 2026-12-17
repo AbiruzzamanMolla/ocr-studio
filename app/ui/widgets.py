@@ -336,9 +336,12 @@ class PageView(QScrollArea):
 class Reader(QWidget):
     """Book-reader view: page image and recognized text side by side."""
 
+    page_changed = Signal(int)
+
     def __init__(self):
         super().__init__()
         self.setObjectName("reader")
+        self.text_ready = False
         self.doc = None
         self.job = None
         self.pno = 0
@@ -400,6 +403,22 @@ class Reader(QWidget):
         self.b_live = tool("live", "Follow live: jump to each page as it is recognized", checkable=True)
         self.b_live.setChecked(True)
         bl.addWidget(self.b_live)
+        bl.addSpacing(10)
+
+        # read aloud
+        self.speak_box = QFrame()
+        self.speak_box.setObjectName("segment")
+        sl = QHBoxLayout(self.speak_box)
+        sl.setContentsMargins(3, 3, 3, 3)
+        sl.setSpacing(2)
+        self.b_speak = tool("volume", "Read aloud  (F5)\nClick a sentence first to start there", obj="segBtn")
+        self.b_speak_stop = tool("stop", "Stop reading", obj="segBtn")
+        self.b_speak_opts = tool("more", "Voice, speed and options", obj="segBtn")
+        self.b_speak_opts.setPopupMode(QToolButton.InstantPopup)
+        self.b_speak_opts.setStyleSheet("QToolButton::menu-indicator { image: none; width: 0; }")
+        for w in (self.b_speak, self.b_speak_stop, self.b_speak_opts):
+            sl.addWidget(w)
+        bl.addWidget(self.speak_box)
         root.addWidget(bar)
 
         # body
@@ -485,6 +504,7 @@ class Reader(QWidget):
         self.page_view.show_page(self.doc[pno])
         self.refresh_text()
         self._update_nav()
+        self.page_changed.emit(pno)
 
     def refresh_text(self, live_text: str | None = None):
         if not self.job:
@@ -501,6 +521,7 @@ class Reader(QWidget):
                 text = self._text_from_output()
                 if text is None:
                     text, state = "", "Not recognized yet"
+        self.text_ready = bool(text.strip())
         engine = "Accurate (Surya)" if self.job["options"]["engine"] == "surya" else "Fast (Tesseract)"
         self.sub.setText(f"Page {self.pno + 1} of {self.doc.page_count}   ·   {engine}   ·   {state}")
         self.set_text(text if text.strip() else
@@ -531,8 +552,9 @@ class Reader(QWidget):
         self.paper.moveCursor(QTextCursor.Start)
 
     def set_font(self, pt: int):
+        # only the font changes; text and its positions (read-aloud highlight) stay
         self.font_pt = max(9, min(32, pt))
-        self.set_text(self.paper.toPlainText())
+        self.paper.document().setDefaultFont(QFont("Nirmala UI", self.font_pt))
 
     def set_mode(self, i: int):
         self.page_view.setVisible(i in (0, 1))
@@ -546,7 +568,7 @@ class Reader(QWidget):
         self.b_prev.setEnabled(has and self.pno > 0)
         self.b_next.setEnabled(has and self.pno < n - 1)
         for w in (self.page_box, self.b_zoom_in, self.b_zoom_out, self.b_fit, self.b_copy,
-                  self.b_font_up, self.b_font_dn):
+                  self.b_font_up, self.b_font_dn, self.b_speak, self.b_speak_stop):
             w.setEnabled(has)
 
     def keyPressEvent(self, e):

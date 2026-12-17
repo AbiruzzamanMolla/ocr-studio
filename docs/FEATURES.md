@@ -12,6 +12,7 @@ This document explains how each feature works and why it was built that way. For
 - [8. Output formats](#8-output-formats)
 - [9. Settings reference](#9-settings-reference)
 - [10. Where things are stored](#10-where-things-are-stored)
+- [11. Read aloud](#11-read-aloud)
 
 ---
 
@@ -136,3 +137,30 @@ Outputs are written to a temporary file first and then renamed, so a half-writte
 | `cache/<job id>/pNNNNN.json` | Per-page checkpoints. Deleted when the job is removed from the queue |
 | `tessdata/` | Tesseract models and the GlyphLessFont (`pdf.ttf`) |
 | `%LOCALAPPDATA%\datalab` | Surya model cache |
+| `cache/tts/` | Spoken audio for this session (cleared at start) |
+
+## 11. Read aloud
+
+Press 🔊 (or <kbd>F5</kbd>) in the reader to hear the page. Click inside the text first to start from that sentence; <kbd>Esc</kbd> stops.
+
+**How a page is spoken**
+
+1. The text shown in the reader is split into sentences at `।`, `.`, `?`, `؟`, `!` and line breaks. Sentences longer than about 280 characters are split again at commas.
+2. Each sentence is split into **script runs**. An Arabic quotation inside a Bangla sentence becomes its own run and is read by the Arabic voice; then the Bangla voice continues. Short English words (fewer than about 12 letters) stay with the surrounding Bangla or Arabic voice, which pronounces them naturally.
+3. A separate speech process (`app/tts_worker.py`) turns each run into audio. Up to **5 sentences ahead** are prepared, 3 at a time, while the current one plays.
+4. The sentence being read is **highlighted** and scrolled into view.
+5. At the end of a page, reading continues on the next page if that page has been recognized (**⋯ → Continue to next page**).
+
+**Voices**
+
+| | Bangla | Arabic | English |
+|---|---|---|---|
+| Natural · female | bn-BD Nabanita | ar-SA Zariyah | en-US Ava |
+| Natural · male | bn-BD Pradeep | ar-SA Hamed | en-US Andrew |
+| Offline | MMS-TTS ben | MMS-TTS ara | MMS-TTS eng |
+
+Speed can be set from 0.75× to 1.75×. Natural voices change their speaking rate without changing pitch.
+
+**Reliability:** Microsoft's free endpoint sometimes stalls. Each request has a short timeout and several quick retries; if a sentence still fails, the reader shows *Waiting for the voice service…* and asks again with increasing delays. Only after repeated failures does it stop and suggest the offline voice. It never switches to the robotic voice on its own.
+
+**Privacy:** natural voices send the text being read (not the PDF) to Microsoft. Choose **Offline** to keep everything on your PC.

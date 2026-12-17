@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pymupdf as fitz
 from PySide6.QtCore import QProcess, QProcessEnvironment, QSettings, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QShortcut
+from PySide6.QtGui import QActionGroup, QDesktopServices, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidgetItem,
     QMainWindow, QMenu, QMessageBox, QProgressBar, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from app.config import CACHE, ROOT
 from app.jobstore import CANCELLED, DONE, ERROR, PAUSED, QUEUED, RUNNING, JobStore
 from app.ui import icons, theme
+from app.ui.speech import LOADING, PLAYING, Speaker
 from app.ui.widgets import (
     DropZone, JobCard, LogView, QueueList, Reader, SettingsDrawer, Theme, button, fmt_eta, tool,
 )
@@ -71,6 +72,12 @@ class MainWindow(QMainWindow):
         self.reader = Reader()
         self.reader.setFocusPolicy(Qt.StrongFocus)
         center.addWidget(self.reader)
+        self.speaker = Speaker(self.reader, self.settings, Theme.pal["accent"])
+        self.speaker.state_changed.connect(self._on_speech_state)
+        self.speaker.message.connect(lambda m: (self.sum_label.setText(m), self.logmsg(m)))
+        self.reader.b_speak.clicked.connect(self.speaker.toggle)
+        self.reader.b_speak_stop.clicked.connect(self.speaker.stop)
+        self._build_speech_menu()
         self.log = LogView()
         self.log.setVisible(False)
         center.addWidget(self.log)
@@ -107,6 +114,51 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+-"), self, lambda: self.reader.page_view.zoom_by(1 / 1.2))
         QShortcut(QKeySequence("Ctrl+0"), self, self.reader.page_view.fit)
         QShortcut(QKeySequence(Qt.Key_Delete), self.queue, self.remove_selected)
+        QShortcut(QKeySequence(Qt.Key_F5), self, self.speaker.toggle)
+        QShortcut(QKeySequence(Qt.Key_Escape), self, self.speaker.stop)
+
+    def _build_speech_menu(self):
+        sp = self.speaker
+        m = QMenu(self)
+        hdr = m.addAction("Voice")
+        hdr.setEnabled(False)
+        g = QActionGroup(m)
+        for label, engine, voice in (("Natural  ·  female", "natural", "female"),
+                                     ("Natural  ·  male", "natural", "male"),
+                                     ("Offline  ·  robotic voice, no internet", "offline", sp.voice)):
+            a = m.addAction(label)
+            a.setCheckable(True)
+            a.setChecked(sp.engine == engine and (engine == "offline" or sp.voice == voice))
+            a.triggered.connect(lambda _=False, e=engine, v=voice: (sp.set_option("voice", v), sp.set_option("engine", e)))
+            g.addAction(a)
+        note = m.addAction("Natural voices use Microsoft's online speech service")
+        note.setEnabled(False)
+        m.addSeparator()
+        hdr = m.addAction("Speed")
+        hdr.setEnabled(False)
+        g2 = QActionGroup(m)
+        for label, rate in (("0.75×", -25), ("1×  normal", 0), ("1.25×", 25), ("1.5×", 50), ("1.75×", 75)):
+            a = m.addAction(label)
+            a.setCheckable(True)
+            a.setChecked(sp.rate == rate)
+            a.triggered.connect(lambda _=False, r=rate: sp.set_option("rate", r))
+            g2.addAction(a)
+        m.addSeparator()
+        cont = m.addAction("Continue to next page")
+        cont.setCheckable(True)
+        cont.setChecked(sp.continue_pages)
+        cont.toggled.connect(lambda v: sp.set_option("continue_pages", v))
+        self.reader.b_speak_opts.setMenu(m)
+
+    def _on_speech_state(self, state: str):
+        b = self.reader.b_speak
+        name = "pause" if state == PLAYING else "volume"
+        b._icon_name = name
+        b.setIcon(icons.icon(name, Theme.pal["accent"] if state != "idle" else Theme.pal["text"]))
+        b.setToolTip({"playing": "Pause reading  (F5)", "paused": "Resume reading  (F5)",
+                      "loading": "Preparing voice…"}.get(state, "Read aloud  (F5)\nClick a sentence first to start there"))
+        if state == LOADING:
+            self.sum_label.setText("Preparing voice…")
 
     def _header(self) -> QWidget:
         h = QFrame()
@@ -232,6 +284,8 @@ class MainWindow(QMainWindow):
         self.b_theme.setIcon(icons.icon(self.b_theme._icon_name, Theme.pal["text"]))
         self.logo.setPixmap(icons.pixmap("book", Theme.pal["accent"], 26, 1.8))
         self.drop.retheme()
+        self.speaker.accent = Theme.pal["accent"]
+        self._on_speech_state(self.speaker.state)
         self.refresh(rebuild=True)
         self._update_run_button()
 
@@ -512,7 +566,7 @@ class MainWindow(QMainWindow):
                 else:
                     card.set_speed(f"Page {done} of {total}")
             self._update_summary()
-            if self.reader.job and self.reader.job["id"] == jid:
+            if self.reader.job and self.reader.job["id"] == jid and not self.speaker.active:
                 if self.reader.b_live.isChecked() and time.time() - self.last_live > 0.7:
                     self.last_live = time.time()
                     self.reader.go(ev["page"])
@@ -554,7 +608,8 @@ class MainWindow(QMainWindow):
         self.refresh()
         if self.reader.job and job and self.reader.job["id"] == job["id"]:
             self.reader.job = self.store.get(job["id"])
-            self.reader.refresh_text()
+            if not self.speaker.active:
+                self.reader.refresh_text()
         QTimer.singleShot(200, self.run_next)
 
     # ================================================================ row actions
@@ -640,6 +695,7 @@ class MainWindow(QMainWindow):
             self.kill_worker()
             self.proc.waitForFinished(3000)
             self.store.update(self.current["id"], status=PAUSED)
+        self.speaker.shutdown()
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("options", json.dumps(self.drawer.options()))
         e.accept()

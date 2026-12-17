@@ -32,6 +32,7 @@ It was built for mixed-script books: Bangla prose with Arabic quotations and Eng
 | ⏸️ **Pause, resume, survive crashes** | Every finished page is saved as soon as it is done. Pausing, closing the app, or even a power cut loses at most the page that was in progress. |
 | 📖 **Book-reader view** | The scanned page and the recognized text sit side by side. Text is reflowed into paragraphs and you can change its size. **Follow live** jumps to each page as it is read. |
 | ⚡ **Intel Arc GPU support** | Surya runs on Intel Arc / Iris Xe GPUs through PyTorch XPU (about 7× faster than the CPU), and also on NVIDIA CUDA. If the GPU fails, the job continues on the CPU automatically. |
+| 🔊 **Read aloud with natural voices** | Human-sounding Microsoft neural voices read the recognized text: বাংলা (Nabanita / Pradeep), العربية (Zariyah / Hamed), English (Ava / Andrew). The voice switches automatically for Arabic quotes inside Bangla text. The current sentence is highlighted, and reading continues onto the next page. |
 | 🎨 **Dark & light themes** | A clean, calm interface for long reading sessions. |
 
 ## 🖼️ Screenshots
@@ -82,6 +83,8 @@ The first **Accurate** job also downloads the Surya models (about 1.5 GB, once).
 | Next / previous page | <kbd>PgDn</kbd> / <kbd>PgUp</kbd> or <kbd>→</kbd> / <kbd>←</kbd> |
 | Zoom | <kbd>Ctrl</kbd> <kbd>+</kbd> / <kbd>−</kbd> / <kbd>0</kbd> (fit) |
 | Process only some pages | Advanced → **Pages**, e.g. `1-20, 25, 40-` |
+| Read the page aloud | 🔊 in the reader toolbar, or <kbd>F5</kbd>. Click a sentence first to start there. <kbd>Esc</kbd> stops |
+| Voice, speed, auto-continue | **⋯** next to 🔊 |
 
 ## ⚖️ Fast or Accurate?
 
@@ -94,6 +97,15 @@ The first **Accurate** job also downloads the Surya models (about 1.5 GB, once).
 | Text boxes | Per word | Per line |
 
 \* Measured on an i5-13600K with an Intel Arc A750.
+
+## 🔊 Read aloud
+
+| Voice | Quality | Needs | Privacy |
+|---|---|---|---|
+| **Natural** (default, female or male) | Human-like Microsoft neural voices | Internet | The text being read is sent to Microsoft's speech service |
+| **Offline** | Robotic (Meta MMS-TTS) | Nothing; runs on the CPU, ~150 MB per language downloaded once | Nothing leaves your PC |
+
+The robotic voice is never swapped in silently. If the online service stalls, the reader waits and retries that sentence. Up to 5 sentences are prepared ahead, so playback stays smooth.
 
 ## 🔬 How it works
 
@@ -123,6 +135,9 @@ app/
   config.py            paths, defaults, page-range parser
   engines/tess.py      Tesseract adapter (TSV → line boxes)
   engines/surya_engine.py   Surya adapter (XPU / CUDA / CPU)
+  tts.py               sentence + script (Bangla/Arabic/English) splitter, voice table
+  tts_worker.py        speech process: Microsoft neural voices / offline MMS-TTS
+  ui/speech.py         read-aloud player, sentence highlight, page continuation
   ui/                  theme, icons, queue cards, reader, settings drawer
 tessdata/              language models (downloaded by setup.ps1)
 tools/                 sample generator, GPU test, screenshot renderer
@@ -138,12 +153,14 @@ setup.ps1  run.bat  requirements.txt
 | Garbled text or crashes on an Intel GPU | Keep **torch 2.8.x+xpu**. Newer XPU builds give corrupted results with Surya 0.17. |
 | Don't upgrade `surya-ocr` | Surya ≥ 0.18 is a different program (a vision-LLM served by vLLM or llama.cpp) and is not compatible. |
 | GPU runs out of memory | Lower **Advanced → Batch size (Accurate)**. |
+| Read aloud says *Waiting for the voice service* | Microsoft's free service stalls at times; the reader retries on its own. If you are offline, choose **⋯ → Offline**. |
 | A document failed | Open the activity log (pulse icon, top right) to see the error, then press **↻**. |
 
 ## 🤝 Credits
 
 - [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) and [`tessdata_best`](https://github.com/tesseract-ocr/tessdata_best) (Apache-2.0)
 - [Surya](https://github.com/datalab-to/surya) by Datalab (GPL-3.0 code; see their model licence for commercial use)
+- [edge-tts](https://github.com/rany2/edge-tts) (LGPL-3.0) for Microsoft neural voices; [MMS-TTS](https://huggingface.co/facebook/mms-tts) by Meta (CC-BY-NC-4.0) for offline speech
 - [PyMuPDF](https://github.com/pymupdf/PyMuPDF) (AGPL-3.0), [PySide6 / Qt](https://www.qt.io/qt-for-python) (LGPL-3.0)
 - Icons drawn in the style of [Feather](https://feathericons.com) (MIT)
 
