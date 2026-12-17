@@ -1,0 +1,23 @@
+# environments
+.venv/
+.venv-*/
+__pycache__/
+*.pyc
+
+# runtime state (per machine)
+cache/
+queue.db
+settings.ini
+gui.log
+
+# downloaded by setup.ps1
+tessdata/*.traineddata
+tessdata/configs/
+tessdata/tessconfigs/
+
+# test outputs
+samples/out*/
+*_ocr.pdf
+*_ocr.txt
+*_ocr.md
+*_ocr.docx
